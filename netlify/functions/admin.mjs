@@ -1,6 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { timingSafeEqual } from "node:crypto";
-import { loadOrSeed, applyAction, makeStripe, UserError, backfillCodes } from "./lib/core.mjs";
+import { loadOrSeed, applyAction, makeStripe, UserError, fetchLinks, etatFrom, adminList } from "./lib/core.mjs";
 
 const json = (o, status = 200) => Response.json(o, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -11,6 +11,15 @@ function authorized(req) {
   return timingSafeEqual(Buffer.from(given), Buffer.from(expected));
 }
 
+// Relit Stripe : stock restant, liens ouverts/fermés, codes manquants. Partage l'état avec la carte publique.
+async function sync(store, data, stripe) {
+  const { etat, changed, sansPromo } = etatFrom(data, await fetchLinks(stripe));
+  // Les liens créés à la main n'acceptent pas les codes promo : on l'active une fois pour toutes.
+  for (const id of sansPromo) await stripe("POST", `/v1/payment_links/${id}`, { allow_promotion_codes: "true" });
+  await store.setJSON("etat", { at: Date.now(), etat });
+  return { etat, changed };
+}
+
 export default async (req) => {
   if (!authorized(req)) {
     await new Promise(r => setTimeout(r, 800)); // freine les essais de mot de passe
@@ -18,27 +27,34 @@ export default async (req) => {
   }
   const store = getStore("carte");
   const data = loadOrSeed(await store.get("vins", { type: "json" }));
+  const key = process.env.STRIPE_SECRET_KEY;
 
   if (req.method === "GET") {
-    if (process.env.STRIPE_SECRET_KEY) {
-      try { if (await backfillCodes(data, makeStripe(process.env.STRIPE_SECRET_KEY))) await store.setJSON("vins", data); }
-      catch (e) { return json({ vins: data.vins.map(({ linkId, productId, priceId, ...v }) => v), stripe: true, warning: "Stripe : " + e.message }); }
+    if (!key) return json({ vins: adminList(data), updatedAt: data.updatedAt || null, stripe: false });
+    try {
+      const stripe = makeStripe(key);
+      const { etat, changed } = await sync(store, data, stripe);
+      if (changed) await store.setJSON("vins", data);
+      return json({ vins: adminList(data, etat), updatedAt: data.updatedAt || null, stripe: true });
+    } catch (e) {
+      return json({ vins: adminList(data), stripe: true, warning: e.message });
     }
-    return json({ vins: data.vins.map(({ linkId, productId, priceId, ...v }) => v), updatedAt: data.updatedAt || null, stripe: !!process.env.STRIPE_SECRET_KEY });
   }
 
   if (req.method !== "POST") return json({ error: "Méthode non autorisée" }, 405);
-  if (!process.env.STRIPE_SECRET_KEY) return json({ error: "Clé Stripe absente : ajoutez STRIPE_SECRET_KEY dans Netlify" }, 500);
+  if (!key) return json({ error: "Clé Stripe absente : ajoutez STRIPE_SECRET_KEY dans Netlify" }, 500);
 
   let action;
   try { action = await req.json(); } catch { return json({ error: "Requête illisible" }, 400); }
 
   try {
-    const stripe = makeStripe(process.env.STRIPE_SECRET_KEY);
-    await backfillCodes(data, stripe);
-    const { data: next, message } = await applyAction(data, action, stripe);
+    const stripe = makeStripe(key);
+    const { etat } = await sync(store, data, stripe);
+    const { data: next, message } = await applyAction(data, action, stripe, etat);
     await store.setJSON("vins", next);
-    return json({ ok: true, message, vins: next.vins.map(({ linkId, productId, priceId, ...v }) => v) });
+    const after = await sync(store, next, stripe);
+    if (after.changed) await store.setJSON("vins", next);
+    return json({ ok: true, message, vins: adminList(next, after.etat) });
   } catch (e) {
     return json({ error: e instanceof UserError ? e.message : ("Erreur : " + e.message) }, e instanceof UserError ? 400 : 502);
   }
