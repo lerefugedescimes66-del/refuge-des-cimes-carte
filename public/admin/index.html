@@ -32,6 +32,10 @@ th{font-size:13px;color:var(--texte);font-weight:500}
 td.num{text-align:right;white-space:nowrap}
 tr.off td{opacity:.45}
 .code{font-weight:600;letter-spacing:.12em}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:20px;white-space:nowrap}
+.tag.out{background:#F6E3E0;color:var(--err)}
+.tag.low{background:#F7ECDD;color:var(--brule)}
+.acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .msg{margin:12px 0;padding:10px 12px;border-radius:8px;display:none}
 .msg.ok{display:block;background:#E8EFE9;color:var(--sapin)}
 .msg.ko{display:block;background:#F6E3E0;color:var(--err)}
@@ -66,7 +70,8 @@ dialog .f{padding:12px 18px;border-top:1px solid var(--filet);display:flex;gap:8
       <h2 style="margin:6px 0">Les bouteilles</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="btnAdd">+ Ajouter une bouteille</button><a href="/" target="_blank" rel="noopener"><button class="ghost" type="button">Voir la carte</button></a></div>
     </div>
-    <div class="card" style="padding:4px 12px;overflow-x:auto"><table><thead><tr><th>Réf.</th><th>Bouteille</th><th class="hide-m">Année</th><th class="num">Prix</th><th>Code</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+    <div class="card" style="padding:4px 12px;overflow-x:auto"><table><thead><tr><th>Réf.</th><th>Bouteille</th><th class="hide-m">Année</th><th class="num">Prix</th><th>Code</th><th>Stock</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+    <p class="hint">Stock : chaque paiement Stripe décompte une bouteille ; à 0, la bouteille passe « Épuisé » sur la carte et le paiement se ferme tout seul. Pour réapprovisionner, saisissez le nouveau stock dans « Modifier ». Le bouton « Épuisé » coupe la vente à la main à tout moment.</p>
     <p class="hint">Changer le prix crée un nouveau lien de paiement Stripe (l'ancien est désactivé) ; la carte en ligne et le QR code n'ont rien à changer. Changer le code met à jour le message affiché après le paiement.</p>
     <p class="hint" id="stamp"></p>
   </section>
@@ -82,6 +87,7 @@ dialog .f{padding:12px 18px;border-top:1px solid var(--filet);display:flex;gap:8
         <label>Millésime<input id="fAnnee" inputmode="numeric" maxlength="4" placeholder="Ex. : 2024"></label>
         <label>Prix (€)<input id="fPrix" type="number" min="1" max="5000" step="0.5" required></label>
       </div>
+      <label>Stock (bouteilles en cave)<input id="fStock" type="number" min="0" max="999" step="1" inputmode="numeric" placeholder="Vide = pas de suivi"></label>
       <div class="row"><label>Code du bouchon (3 chiffres)<input id="fCode" inputmode="numeric" maxlength="3" pattern="\d{3}" required></label><button type="button" class="ghost small" id="btnRand">Au hasard</button></div>
       <p class="hint" id="dlgHint"></p>
     </div>
@@ -126,21 +132,29 @@ function render(){
     const tr=document.createElement('tr'); if(v.actif===false) tr.className='off';
     const cells=[v.ref,v.nom+(v.actif===false?' (retirée)':''),v.annee||'—',v.prix+' €',v.code||'—'];
     cells.forEach((c,i)=>{ const td=document.createElement('td'); td.textContent=c; if(i===0) td.style.fontWeight='600'; if(i===2) td.className='hide-m'; if(i===3) td.className='num'; if(i===4) td.className='code'; tr.appendChild(td); });
-    const td=document.createElement('td'); const b=document.createElement('button'); b.className='ghost small'; b.type='button'; b.textContent='Modifier'; b.onclick=()=>openEdit(v.ref); td.appendChild(b); tr.appendChild(td);
+    const ts=document.createElement('td');
+    if(v.epuise){ const t=document.createElement('span'); t.className='tag out'; t.textContent=v.epuiseManuel?'Épuisé (manuel)':'Épuisé'; ts.appendChild(t); }
+    else if(v.reste!=null){ const t=document.createElement('span'); t.className='tag'+(v.reste<=2?' low':''); t.textContent='reste '+v.reste; ts.appendChild(t); }
+    else ts.textContent='—';
+    tr.appendChild(ts);
+    const td=document.createElement('td'); const box=document.createElement('div'); box.className='acts';
+    if(v.actif!==false){ const q=document.createElement('button'); q.className='ghost small'; q.type='button'; q.textContent=v.epuiseManuel?'Remettre en vente':'Épuisé'; q.onclick=()=>toggleEpuise(v.ref); box.appendChild(q); }
+    const b=document.createElement('button'); b.className='ghost small'; b.type='button'; b.textContent='Modifier'; b.onclick=()=>openEdit(v.ref); box.appendChild(b);
+    td.appendChild(box); tr.appendChild(td);
     tb.appendChild(tr);
   }
 }
 function rand(){ $('fCode').value=String(Math.floor(Math.random()*1000)).padStart(3,'0'); }
 function openAdd(){
   editRef=null; $('dlgTitle').textContent='Nouvelle bouteille'; $('secWrap').hidden=false;
-  $('fSec').value='blanc'; $('fNom').value=''; $('fAnnee').value=''; $('fPrix').value=''; rand();
+  $('fSec').value='blanc'; $('fNom').value=''; $('fAnnee').value=''; $('fPrix').value=''; $('fStock').value=''; rand();
   $('btnToggle').hidden=true; $('dlgHint').textContent='Un lien de paiement Stripe sera créé avec ce code dans le message de confirmation.';
   $('dlg').showModal(); $('fNom').focus();
 }
 function openEdit(ref){
   const v=VINS.find(x=>x.ref===ref); editRef=ref;
   $('dlgTitle').textContent=v.ref+' · '+SEC[v.sec]; $('secWrap').hidden=true;
-  $('fNom').value=v.nom; $('fAnnee').value=v.annee||''; $('fPrix').value=v.prix; $('fCode').value=v.code;
+  $('fNom').value=v.nom; $('fAnnee').value=v.annee||''; $('fPrix').value=v.prix; $('fCode').value=v.code; $('fStock').value=v.reste??'';
   $('btnToggle').hidden=false; $('btnToggle').textContent=v.actif===false?'Remettre sur la carte':'Retirer de la carte';
   $('dlgHint').textContent='';
   $('dlg').showModal();
@@ -156,11 +170,14 @@ $('form').addEventListener('submit',e=>{
   const vin={nom:$('fNom').value.trim(),annee:$('fAnnee').value.trim(),prix:Number($('fPrix').value),code:$('fCode').value.trim()};
   if(!/^\d{3}$/.test(vin.code)){ $('dlgHint').textContent='Le code doit faire 3 chiffres.'; return; }
   if(vin.annee && !/^\d{4}$/.test(vin.annee)){ $('dlgHint').textContent='Millésime sur 4 chiffres.'; return; }
+  const st=$('fStock').value.trim();
+  if(st!=='' && !/^\d{1,3}$/.test(st)){ $('dlgHint').textContent='Stock : un nombre entre 0 et 999, ou vide.'; return; }
   let action;
-  if(editRef===null){ vin.sec=$('fSec').value; action={type:'add',vin}; }
+  if(editRef===null){ vin.sec=$('fSec').value; if(st!=='') vin.stock=Number(st); action={type:'add',vin}; }
   else {
     const v=VINS.find(x=>x.ref===editRef), changes={};
     for(const k of ['nom','annee','prix','code']) if(String(vin[k])!==String(v[k]??'')) changes[k]=vin[k];
+    if(st!==String(v.reste??'')) changes.stock=st===''?null:Number(st);
     if(!Object.keys(changes).length){ $('dlg').close(); return; }
     action={type:'update',ref:editRef,changes};
   }
@@ -170,6 +187,10 @@ $('btnToggle').onclick=()=>{
   const v=VINS.find(x=>x.ref===editRef);
   busy(async()=>{ try{ const j=await api('POST',{type:v.actif===false?'show':'hide',ref:editRef}); VINS=j.vins; render(); $('dlg').close(); show(j.message,true); }catch(err){ $('dlgHint').textContent=err.message; } });
 };
+function toggleEpuise(ref){
+  const v=VINS.find(x=>x.ref===ref);
+  busy(async()=>{ try{ const j=await api('POST',{type:'epuise',ref,epuise:!v.epuiseManuel}); VINS=j.vins; render(); show(j.message,true); }catch(err){ show(err.message,false); } });
+}
 if(KEY) load().catch(()=>logout());
 }
 </script>
