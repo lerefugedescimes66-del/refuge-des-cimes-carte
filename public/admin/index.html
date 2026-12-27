@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Gestion de la carte des vins · Le Refuge des Cimes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--sapin:#23332B;--neige:#F5F1E8;--meleze:#B98550;--brule:#8A5A2E;--texte:#4A4843;--filet:#E3DCCD;--err:#A33A2E}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--neige);color:var(--sapin);font:16px/1.5 Jost,system-ui,sans-serif}
+header{background:var(--sapin);color:var(--neige);padding:16px 20px;display:flex;align-items:center;gap:14px}
+header svg{width:56px;height:34px;flex:none}
+header h1{margin:0;font:600 24px/1.1 'Cormorant Garamond',Georgia,serif}
+header p{margin:2px 0 0;font-size:13px;color:#E6DFD0}
+main{max-width:920px;margin:0 auto;padding:20px 16px 60px}
+h2{font:600 26px/1.1 'Cormorant Garamond',Georgia,serif;margin:22px 0 10px}
+.card{background:#fff;border:1px solid var(--filet);border-radius:12px;padding:16px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--texte);font-weight:500}
+input,select{font:inherit;font-size:16px;padding:10px;border:1px solid var(--filet);border-radius:8px;background:#FDFCF9;color:var(--sapin);width:100%}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--meleze);outline-offset:1px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+button{font:600 15px Jost,sans-serif;border-radius:9px;padding:10px 14px;min-height:44px;cursor:pointer;border:1px solid var(--sapin);background:var(--sapin);color:var(--neige)}
+button.ghost{background:transparent;color:var(--sapin)}
+button.small{min-height:36px;padding:6px 10px;font-size:14px}
+button:disabled{opacity:.5;cursor:wait}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--filet);vertical-align:middle}
+th{font-size:13px;color:var(--texte);font-weight:500}
+td.num{text-align:right;white-space:nowrap}
+tr.off td{opacity:.45}
+.code{font-weight:600;letter-spacing:.12em}
+.msg{margin:12px 0;padding:10px 12px;border-radius:8px;display:none}
+.msg.ok{display:block;background:#E8EFE9;color:var(--sapin)}
+.msg.ko{display:block;background:#F6E3E0;color:var(--err)}
+.hint{font-size:13px;color:var(--texte);margin:6px 0 0}
+dialog{border:1px solid var(--filet);border-radius:14px;padding:0;width:min(520px,94vw)}
+dialog::backdrop{background:rgba(20,30,25,.5)}
+dialog .h{padding:14px 18px;border-bottom:1px solid var(--filet);font:600 22px 'Cormorant Garamond',serif}
+dialog .b{padding:16px 18px;display:grid;gap:12px}
+dialog .f{padding:12px 18px;border-top:1px solid var(--filet);display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.row{display:flex;gap:8px;align-items:flex-end}
+.row label{flex:1}
+@media(max-width:640px){.hide-m{display:none}}
+</style>
+</head>
+<body>
+<header>
+<svg viewBox="0 0 200 120" aria-hidden="true"><path d="M10 108 L62 52 L80 70 L108 28 L150 86 L164 74 L190 108" fill="none" stroke="#F5F1E8" stroke-width="4" stroke-linejoin="round"/><path d="M98 43 L108 28 L118 42 L112 39 L107 46 L103 41 Z" fill="#F5F1E8"/><line x1="4" y1="112" x2="196" y2="112" stroke="#C9965F" stroke-width="3"/><path d="M152 19 L154.4 26.6 L162 29 L154.4 31.4 L152 39 L149.6 31.4 L142 29 L149.6 26.6 Z" fill="#C9965F"/></svg>
+<div><h1>Gestion de la carte des vins</h1><p>Le Refuge des Cimes · modifications en direct sur la carte et sur Stripe</p></div>
+</header>
+<main>
+  <section id="login" class="card" style="max-width:420px;margin:30px auto">
+    <form id="loginForm">
+      <label>Mot de passe de gestion<input type="password" id="pwd" autocomplete="current-password" required></label>
+      <button type="submit" style="margin-top:12px;width:100%">Entrer</button>
+      <p class="msg" id="loginMsg"></p>
+    </form>
+  </section>
+
+  <section id="app" hidden>
+    <div class="msg" id="msg" role="status"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:6px 0">Les bouteilles</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="btnAdd">+ Ajouter une bouteille</button><a href="/" target="_blank" rel="noopener"><button class="ghost" type="button">Voir la carte</button></a></div>
+    </div>
+    <div class="card" style="padding:4px 12px;overflow-x:auto"><table><thead><tr><th>Réf.</th><th>Bouteille</th><th class="hide-m">Année</th><th class="num">Prix</th><th>Code</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+    <p class="hint">Changer le prix crée un nouveau lien de paiement Stripe (l'ancien est désactivé) ; la carte en ligne et le QR code n'ont rien à changer. Changer le code met à jour le message affiché après le paiement.</p>
+    <p class="hint" id="stamp"></p>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form id="form" method="dialog">
+    <div class="h" id="dlgTitle">Bouteille</div>
+    <div class="b">
+      <label id="secWrap">Type<select id="fSec"><option value="blanc">Blanc</option><option value="rose">Rosé</option><option value="rouge">Rouge</option><option value="champ">Champagne</option></select></label>
+      <label>Nom<input id="fNom" required maxlength="80" placeholder="Ex. : Château Cigalus"></label>
+      <div class="grid">
+        <label>Millésime<input id="fAnnee" inputmode="numeric" maxlength="4" placeholder="Ex. : 2024"></label>
+        <label>Prix (€)<input id="fPrix" type="number" min="1" max="5000" step="0.5" required></label>
+      </div>
+      <div class="row"><label>Code du bouchon (3 chiffres)<input id="fCode" inputmode="numeric" maxlength="3" pattern="\d{3}" required></label><button type="button" class="ghost small" id="btnRand">Au hasard</button></div>
+      <p class="hint" id="dlgHint"></p>
+    </div>
+    <div class="f">
+      <button type="button" class="ghost" id="btnToggle" hidden></button>
+      <span style="flex:1"></span>
+      <button type="button" class="ghost" id="btnCancel">Annuler</button>
+      <button type="submit" id="btnSave">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+let KEY=null, VINS=[], editRef=null;
+try{ KEY=sessionStorage.getItem('rdc-admin'); }catch(e){}
+const SEC={blanc:'Blanc',rose:'Rosé',rouge:'Rouge',champ:'Champagne'};
+
+async function api(method,body){
+  const r=await fetch('/api/admin',{method,headers:{'x-admin-key':KEY||'','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({error:'Réponse illisible'}));
+  if(r.status===401){ logout(); throw new Error('Mot de passe incorrect'); }
+  if(!r.ok) throw new Error(j.error||('Erreur '+r.status));
+  return j;
+}
+function show(msg,ok){ const m=$('msg'); m.textContent=msg; m.className='msg '+(ok?'ok':'ko'); m.scrollIntoView({block:'nearest'}); }
+function logout(){ KEY=null; try{sessionStorage.removeItem('rdc-admin');}catch(e){} $('app').hidden=true; $('login').hidden=false; }
+
+async function load(){
+  const j=await api('GET'); VINS=j.vins; render();
+  $('login').hidden=true; $('app').hidden=false;
+  if(j.warning) show(j.warning+' – vérifiez la clé Stripe dans Netlify.',false);
+  else if(!j.stripe) show('Attention : la clé Stripe n’est pas encore configurée dans Netlify (STRIPE_SECRET_KEY). Les modifications seront refusées.',false);
+  $('stamp').textContent=j.updatedAt?'Dernière modification : '+new Date(j.updatedAt).toLocaleString('fr-FR'):'';
+}
+function render(){
+  const order={blanc:0,rose:1,rouge:2,champ:3};
+  const rows=[...VINS].sort((a,b)=>order[a.sec]-order[b.sec]||a.ref.localeCompare(b.ref,'fr',{numeric:true}));
+  const tb=$('list'); tb.textContent='';
+  for(const v of rows){
+    const tr=document.createElement('tr'); if(v.actif===false) tr.className='off';
+    const cells=[v.ref,v.nom+(v.actif===false?' (retirée)':''),v.annee||'—',v.prix+' €',v.code||'—'];
+    cells.forEach((c,i)=>{ const td=document.createElement('td'); td.textContent=c; if(i===0) td.style.fontWeight='600'; if(i===2) td.className='hide-m'; if(i===3) td.className='num'; if(i===4) td.className='code'; tr.appendChild(td); });
+    const td=document.createElement('td'); const b=document.createElement('button'); b.className='ghost small'; b.type='button'; b.textContent='Modifier'; b.onclick=()=>openEdit(v.ref); td.appendChild(b); tr.appendChild(td);
+    tb.appendChild(tr);
+  }
+}
+function rand(){ $('fCode').value=String(Math.floor(Math.random()*1000)).padStart(3,'0'); }
+function openAdd(){
+  editRef=null; $('dlgTitle').textContent='Nouvelle bouteille'; $('secWrap').hidden=false;
+  $('fSec').value='blanc'; $('fNom').value=''; $('fAnnee').value=''; $('fPrix').value=''; rand();
+  $('btnToggle').hidden=true; $('dlgHint').textContent='Un lien de paiement Stripe sera créé avec ce code dans le message de confirmation.';
+  $('dlg').showModal(); $('fNom').focus();
+}
+function openEdit(ref){
+  const v=VINS.find(x=>x.ref===ref); editRef=ref;
+  $('dlgTitle').textContent=v.ref+' · '+SEC[v.sec]; $('secWrap').hidden=true;
+  $('fNom').value=v.nom; $('fAnnee').value=v.annee||''; $('fPrix').value=v.prix; $('fCode').value=v.code;
+  $('btnToggle').hidden=false; $('btnToggle').textContent=v.actif===false?'Remettre sur la carte':'Retirer de la carte';
+  $('dlgHint').textContent='';
+  $('dlg').showModal();
+}
+async function busy(fn){ const bs=document.querySelectorAll('button'); bs.forEach(b=>b.disabled=true); try{ await fn(); } finally{ bs.forEach(b=>b.disabled=false); } }
+
+$('loginForm').addEventListener('submit',e=>{ e.preventDefault(); KEY=$('pwd').value; busy(async()=>{ try{ await load(); try{sessionStorage.setItem('rdc-admin',KEY);}catch(_){} $('pwd').value=''; }catch(err){ const m=$('loginMsg'); m.textContent=err.message; m.className='msg ko'; } }); });
+$('btnAdd').onclick=openAdd;
+$('btnRand').onclick=rand;
+$('btnCancel').onclick=()=>$('dlg').close();
+$('form').addEventListener('submit',e=>{
+  e.preventDefault();
+  const vin={nom:$('fNom').value.trim(),annee:$('fAnnee').value.trim(),prix:Number($('fPrix').value),code:$('fCode').value.trim()};
+  if(!/^\d{3}$/.test(vin.code)){ $('dlgHint').textContent='Le code doit faire 3 chiffres.'; return; }
+  if(vin.annee && !/^\d{4}$/.test(vin.annee)){ $('dlgHint').textContent='Millésime sur 4 chiffres.'; return; }
+  let action;
+  if(editRef===null){ vin.sec=$('fSec').value; action={type:'add',vin}; }
+  else {
+    const v=VINS.find(x=>x.ref===editRef), changes={};
+    for(const k of ['nom','annee','prix','code']) if(String(vin[k])!==String(v[k]??'')) changes[k]=vin[k];
+    if(!Object.keys(changes).length){ $('dlg').close(); return; }
+    action={type:'update',ref:editRef,changes};
+  }
+  busy(async()=>{ try{ const j=await api('POST',action); VINS=j.vins; render(); $('dlg').close(); show('Enregistré : '+j.message,true); }catch(err){ $('dlgHint').textContent=err.message; } });
+});
+$('btnToggle').onclick=()=>{
+  const v=VINS.find(x=>x.ref===editRef);
+  busy(async()=>{ try{ const j=await api('POST',{type:v.actif===false?'show':'hide',ref:editRef}); VINS=j.vins; render(); $('dlg').close(); show(j.message,true); }catch(err){ $('dlgHint').textContent=err.message; } });
+};
+if(KEY) load().catch(()=>logout());
+}
+</script>
+</body>
+</html>
